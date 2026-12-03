@@ -21,10 +21,30 @@ input UserInput {
   notifyOnMessageBoard: Boolean
 }
 
+type UserActivity {
+  id: ID!
+  firstname: String
+  lastname: String
+  email: String
+  username: String
+  isAdmin: Boolean
+  createdAt: String
+  lastLoginAt: String
+  loginCount: Int
+  lastSeenAt: String
+  portfolioCount: Int
+  exchangeCount: Int
+  tradeCount: Int
+  lastTradeAt: String
+  messageCount: Int
+  lastMessageAt: String
+}
+
 type Query {
   user(email: String!): User!
   users: [User]
   usersByEntryId(entryId: ID!): [User]
+  userActivity: [UserActivity!]!
 }
 
 type Mutation {
@@ -34,4 +54,5 @@ type Mutation {
   setUserAdmin(email: String!, isAdmin: Boolean!): User!
   sendEmailConfirmation(email: String!): Boolean!
   confirmEmail(token: String!): User!
+  recordLogin: Boolean!
 }

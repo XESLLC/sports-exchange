@@ -58,6 +58,22 @@ const User = SequelizeInstance.define('User', {
   emailConfirmedAt: {
     type: DataTypes.DATE,
     allowNull: true
+  },
+  // Activity tracking: lastLoginAt/loginCount are set by the recordLogin
+  // mutation (called from Login.vue); lastSeenAt is bumped by the GraphQL
+  // context on any authenticated request, at most once per few minutes.
+  lastLoginAt: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  loginCount: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 0
+  },
+  lastSeenAt: {
+    type: DataTypes.DATE,
+    allowNull: true
   }
 }, {
   freezeTableName: true

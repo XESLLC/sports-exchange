@@ -16,6 +16,11 @@ const User = {
       const entryId = input.entryId;
       const users = await UserService.usersByEntryId(entryId);
       return users;
+    },
+    userActivity: async (_, __, context) => {
+      const email = context.user && context.user.email;
+      if (!(await UserService.isAdminEmail(email))) throw new Error("Unauthorized");
+      return await UserService.userActivity();
     }
   },
 
@@ -43,6 +48,12 @@ const User = {
     },
     confirmEmail: async (_, { token }) => {
       return await UserService.confirmEmail(token);
+    },
+    // Uses the email from the verified token, not a client-supplied argument.
+    recordLogin: async (_, __, context) => {
+      const email = context.user && context.user.email;
+      if (!email) throw new Error("Unauthorized");
+      return await UserService.recordLogin(email);
     }
   }
 };

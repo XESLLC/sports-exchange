@@ -7,6 +7,7 @@ const jwt = require('jsonwebtoken');
 const jwksClient = require('jwks-rsa');
 const resolvers = require('./graphql/resolvers');
 const { initModels } = require('./models');
+const UserService = require('./services/UserService');
 
 const { ApolloServerPluginLandingPageGraphQLPlayground } = require('apollo-server-core')
 
@@ -73,11 +74,16 @@ if (isNotLocal) {
   const server = new ApolloServer({
     typeDefs,
     resolvers,
-    context: async ({event, context }) => ({
-        user: await getUser(event.headers.Authorization),
-        context,
-        event
-    })
+    context: async ({event, context }) => {
+      const user = await getUser(event.headers.Authorization);
+      // Activity tracking must never break a request.
+      try {
+        await UserService.touchLastSeen(user && user.email);
+      } catch (err) {
+        console.error('touchLastSeen failed', err);
+      }
+      return { user, context, event };
+    }
   });
 
   const graphqlHandler = server.createHandler({

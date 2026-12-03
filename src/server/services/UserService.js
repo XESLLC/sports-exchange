@@ -8,6 +8,10 @@ const { v4: uuidv4 } = require('uuid');
 const UserEntry = require('../models/UserEntry');
 const Entry = require('../models/Entry');
 const { sendEmail } = require('../util/sendEmail');
+const { Op, QueryTypes } = require('sequelize');
+const SequelizeInstance = require('../models/SequelizeInstance');
+
+const LAST_SEEN_THROTTLE_MS = 5 * 60 * 1000;
 
 const UserService = {
   users: async () => {
@@ -141,6 +145,82 @@ const UserService = {
     await user.save();
 
     return user;
+  },
+  // Called once per login from Login.vue. Also counts as "seen".
+  recordLogin: async (email) => {
+    const now = new Date();
+    const [count] = await User.update(
+      {
+        lastLoginAt: now,
+        lastSeenAt: now,
+        loginCount: SequelizeInstance.literal('loginCount + 1')
+      },
+      { where: { email }, silent: true }
+    );
+    return count > 0;
+  },
+  // Called on every authenticated GraphQL request. The WHERE clause makes it a
+  // no-op unless the stored value is older than the throttle window, so most
+  // requests cost one small UPDATE that matches no rows.
+  touchLastSeen: async (email) => {
+    if (!email) return;
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - LAST_SEEN_THROTTLE_MS);
+    await User.update(
+      { lastSeenAt: now },
+      {
+        where: {
+          email,
+          [Op.or]: [{ lastSeenAt: null }, { lastSeenAt: { [Op.lt]: cutoff } }]
+        },
+        silent: true
+      }
+    );
+  },
+  isAdminEmail: async (email) => {
+    if (!email) return false;
+    const user = await User.findOne({ where: { email }, attributes: ['isAdmin'] });
+    return !!(user && user.isAdmin);
+  },
+  // One row per user with login info plus activity derived from existing
+  // tables. Trades are counted per portfolio the user co-owns (Transaction
+  // has no userId), grouped by groupId so a multi-team trade counts once.
+  userActivity: async () => {
+    const rows = await SequelizeInstance.query(`
+      SELECT
+        u.id, u.firstname, u.lastname, u.email, u.username, u.isAdmin,
+        u.createdAt, u.lastLoginAt, u.loginCount, u.lastSeenAt,
+        (SELECT COUNT(DISTINCT ue.entryId) FROM UserEntry ue WHERE ue.userId = u.id) AS portfolioCount,
+        (SELECT COUNT(DISTINCT e.tournamentId)
+           FROM UserEntry ue JOIN Entry e ON e.id = ue.entryId
+          WHERE ue.userId = u.id) AS exchangeCount,
+        (SELECT COUNT(DISTINCT t.groupId)
+           FROM UserEntry ue JOIN \`Transaction\` t ON t.entryId = ue.entryId
+          WHERE ue.userId = u.id) AS tradeCount,
+        (SELECT MAX(t.createdAt)
+           FROM UserEntry ue JOIN \`Transaction\` t ON t.entryId = ue.entryId
+          WHERE ue.userId = u.id) AS lastTradeAt,
+        (SELECT COUNT(*) FROM TournamentMessage m WHERE m.userId = u.id) AS messageCount,
+        (SELECT MAX(m.createdAt) FROM TournamentMessage m WHERE m.userId = u.id) AS lastMessageAt
+      FROM User u
+      ORDER BY COALESCE(u.lastSeenAt, u.lastLoginAt) DESC, u.lastname ASC, u.firstname ASC
+    `, { type: QueryTypes.SELECT });
+
+    const iso = d => (d ? new Date(d).toISOString() : null);
+    return rows.map(r => ({
+      ...r,
+      isAdmin: !!r.isAdmin,
+      loginCount: Number(r.loginCount) || 0,
+      portfolioCount: Number(r.portfolioCount) || 0,
+      exchangeCount: Number(r.exchangeCount) || 0,
+      tradeCount: Number(r.tradeCount) || 0,
+      messageCount: Number(r.messageCount) || 0,
+      createdAt: iso(r.createdAt),
+      lastLoginAt: iso(r.lastLoginAt),
+      lastSeenAt: iso(r.lastSeenAt),
+      lastTradeAt: iso(r.lastTradeAt),
+      lastMessageAt: iso(r.lastMessageAt)
+    }));
   }
 };
 
